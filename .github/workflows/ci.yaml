@@ -57,6 +57,9 @@ jobs:
         # TODO: enable integration tests when mock arcfile is added to repo
         run: cargo test --release --lib --workspace --exclude arcfile-mex
 
+      - name: Test finite and growing-file readers
+        run: cargo test --release -p arcfile --test reader
+
   python-tests:
     name: Run Python tests
     # TODO: enable Python tests when mock arcfile is added to repo
