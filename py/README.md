@@ -11,27 +11,28 @@ af = ArcFile.load("/path/to/arcs", t1=None, t2=None, filters=["array.frame.utc"]
 utc = af["array"]["frame"]["utc"]
 ```
 
-## Streaming and parallel polling
+## Streaming and parallel reading
 
-`ArcFileLoader` shares filters and time range across `load`, growing-file streaming, and parallel multi-file reads, and supports context-manager cleanup:
+`ArcFile.stream` shares the same `path`, `t1`, `t2`, and `filters` arguments as `ArcFile.load` and yields `ArcFile` chunks as an iterator and context manager:
 
 ```python
-from arcfile import ArcFileLoader, ReadStatus
+from arcfile import ArcFile
 
-with ArcFileLoader(filters=["array.frame.record"]) as loader:
-    loader.open("live.dat.gz.part", follow=True)
-    while True:
-        batch = loader.poll(64)
-        if batch.nframes:
-            rec = batch.data["array"]["frame"]["record"]
-        if batch.status == ReadStatus.Finished:
-            break
+# Chunked reading of a file, list of files, or directory
+with ArcFile.stream("/path/to/arcs", filters=["mce0.data.fb[0:3]"], batch_size=64) as stream:
+    for chunk in stream:
+        fb = chunk["mce0"]["data"]["fb"]  # chunk.paths identifies the source file
+
+# Live tailing of a growing .dat.gz.part file
+with ArcFile.stream("live.dat.gz.part", filters=["array.frame.record"], follow=True) as stream:
+    for chunk in stream:
+        rec = chunk["array"]["frame"]["record"]
 ```
 
-- `open(path, follow=False)`: opens one file (optionally following as it grows) or a list of complete regular files for parallel reading. A failed `open` leaves any previous read intact.
-- `poll(max_frames)`: returns a `ReadBatch(data, nframes, status, source_index)` without blocking on writers; `status` is one of `ReadStatus.More`, `Pending`, `FileFinished`, or `Finished`.
-- `close()`: releases any open file or parallel Rayon worker pool (also called on context-manager exit).
-- `load(path)`: loads complete files/directories independently of any active `open` read.
+- `ArcFile.stream(path, t1=None, t2=None, filters=None, *, batch_size=64, follow=False, poll_interval=0.05)`: opens one file (optionally following as it grows), a list of files, or a directory filtered by `t1`/`t2` for parallel chunked reading.
+- `ArcStream` yields `ArcFile` chunks in `for chunk in stream:` loops, sleeping up to `poll_interval` seconds while waiting for new frames or parallel workers (handling Ctrl-C cleanly).
+- For non-blocking GUI or event-loop callers, `stream.poll()` returns the next available `ArcFile` chunk or `None` without waiting, and `stream.finished` reports when the stream is exhausted or closed.
+- `stream.close()` (also called on context-manager exit) releases any open file or parallel Rayon worker pool.
 
 ## Building & stubs
 

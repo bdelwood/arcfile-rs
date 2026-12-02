@@ -1,8 +1,10 @@
 import logging
 import os
-
-import pytest
 from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
 
 from arcfile import ArcFile
 
@@ -176,3 +178,26 @@ def test_load_out_of_range_returns_empty(load):
         None,
     )
     assert not af.to_dict()
+
+
+def test_stream_matches_load_filtered():
+    # Use filtered registers on the first arcfile so memory stays bounded on large files.
+    first_file = sorted(
+        p for p in Path(TEST_DIR).iterdir() if ".dat" in p.name and not p.name.endswith(".part")
+    )[0]
+    filters = ["array.frame.utc", "mce0.data.fb[0:3]"]
+
+    expected = ArcFile.load(first_file, filters=filters)
+    fb = expected["mce0"]["data"]["fb"]
+    assert fb.ndim == 2 and fb.shape[0] > 0 and fb.shape[1] == 4
+
+    # Verify multi-channel columns match single-channel reads.
+    for ch in range(4):
+        col = ArcFile.load(first_file, filters=[f"mce0.data.fb[{ch}]"])["mce0"]["data"]["fb"]
+        assert np.array_equal(fb[:, ch], col)
+
+    # Verify ArcFile.stream yields identical data to ArcFile.load.
+    with ArcFile.stream(first_file, filters=filters, batch_size=100) as stream:
+        chunks_fb = [chunk["mce0"]["data"]["fb"] for chunk in stream]
+        assert stream.finished
+    assert np.array_equal(np.concatenate(chunks_fb, axis=0), fb)
