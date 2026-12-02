@@ -87,16 +87,16 @@ def test_load_with_filter(load):
 
 
 def test_load_with_filter_exclusion(load):
-    # first-match: err[] excludes err, * includes everything else
+    # The first matching filter selects zero err channels and keeps all sample rows.
     af = load(None, None, ["mce*.data.err[]", "*"])
     assert len(af) > 0
-    assert "err" not in af["mce0"]["data"].keys()
+    assert af["mce0"]["data"]["err"].shape == (60, 0)
     assert af["mce0"]["data"]["fb"] is not None
     assert len(af["mce0"]["data"]["fb"]) > 0
 
-    # channel selection with exclusion: err excluded, fb gets 5 channels, rest gets all
+    # Select zero err channels, five fb channels, and all remaining registers.
     af = load(None, None, ["mce*.data.err[]", "mce0.data.fb[0:4]", "*"])
-    assert "err" not in af["mce0"]["data"].keys()
+    assert af["mce0"]["data"]["err"].shape == (60, 0)
     fb = af["mce0"]["data"]["fb"]
     assert fb.shape[1] == 5  # channels 0,1,2,3,4
     assert af["array"]["frame"]["utc"] is not None
