@@ -3,7 +3,8 @@ use arcfile_core::error::ArcError;
 use arcfile_core::register::{RegData, RegValues};
 use jiff::Timestamp;
 use log::{debug, info};
-use numpy::PyArray1;
+use numpy::npyffi::NPY_ORDER;
+use numpy::{PyArray1, PyArrayMethods};
 use pyo3::exceptions::{PyIOError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDateTime, PyDict};
@@ -302,11 +303,14 @@ impl ToNumpy for RegData<RegValues> {
 
         macro_rules! make_array {
             ($v:expr) => {{
-                let arr = PyArray1::from_vec(py, $v).into_any();
+                let arr = PyArray1::from_vec(py, $v);
                 if nchan == 1 {
-                    Ok(arr)
+                    Ok(arr.into_any())
                 } else {
-                    arr.call_method1("reshape", ((nsamp, nchan),))
+                    // arcfile-core stores multi-channel registers in channel-major (Fortran) order.
+                    Ok(arr
+                        .reshape_with_order((nsamp, nchan), NPY_ORDER::NPY_FORTRANORDER)?
+                        .into_any())
                 }
             }};
         }

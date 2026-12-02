@@ -236,3 +236,97 @@ def test_errors_and_reopen_invariants(tmp_path):
         bad_ch.open(good)
         with pytest.raises(ValueError):
             bad_ch.poll(1)
+
+
+def make_multichannel_archive(nframes: int, start_frame: int = 0) -> bytes:
+    """Build a valid arcfile with a 3-channel, 2-sample/frame u32 register array.mce.data."""
+    regmap = bytearray()
+    for name in (b"array", b"mce", b"data"):
+        regmap += struct.pack("<2H", 1, len(name)) + name
+    # RegType::UInt | FAST | RW, nchan=3, spf=2
+    regmap += struct.pack("<6I", 0x20000 | 0x200000 | 0x0C, 0x0F, 0, 0, 3, 2)
+    regmap += bytes(16)
+
+    # 8-byte record header + 33-byte implicit array.frame + 4-byte implicit mce.status = 45,
+    # followed by 3 channels * 2 samples/frame * 4 bytes = 24 bytes.
+    data_ofs = 45
+    frame_len = data_ofs + 3 * 2 * 4
+    header_len = 24 + len(regmap)
+    out = bytearray(
+        struct.pack("<6I", 12, 0, frame_len + 8, header_len - 12, 1, 1) + regmap
+    )
+    for k in range(start_frame, start_frame + nframes):
+        frame = bytearray(frame_len)
+        struct.pack_into("<2I", frame, 0, frame_len, 2)
+        struct.pack_into("<I", frame, 17, k + 1)
+        for ch in range(3):
+            for s in range(2):
+                ofs = data_ofs + (ch * 2 + s) * 4
+                struct.pack_into("<I", frame, ofs, 100 * k + 10 * ch + s)
+        out += frame
+    return bytes(out)
+
+
+def expected_multichannel(nframes: int, start_frame: int = 0) -> np.ndarray:
+    rows = []
+    for k in range(start_frame, start_frame + nframes):
+        for s in range(2):
+            rows.append([100 * k + 10 * ch + s for ch in range(3)])
+    return np.array(rows, dtype=np.uint32)
+
+
+def test_multichannel_load_and_streaming_layout(tmp_path):
+    p0 = tmp_path / "20240102_000000.dat"
+    p1 = tmp_path / "20240102_000500.dat.gz"
+    p0.write_bytes(make_multichannel_archive(4, start_frame=0))
+    p1.write_bytes(gzip.compress(make_multichannel_archive(3, start_frame=4)))
+
+    exp0 = expected_multichannel(4, start_frame=0)
+    exp1 = expected_multichannel(3, start_frame=4)
+    exp_both = np.concatenate([exp0, exp1], axis=0)
+    filters = ["array.mce.data"]
+
+    # Original ArcFile.load: single file, single-channel, channel subset, and multi-file.
+    af0 = ArcFile.load(p0, filters=filters)
+    assert np.array_equal(af0["array"]["mce"]["data"], exp0)
+    for ch in range(3):
+        solo = ArcFile.load(p0, filters=[f"array.mce.data[{ch}]"])
+        assert np.array_equal(solo["array"]["mce"]["data"], exp0[:, ch])
+    subset = ArcFile.load(p0, filters=["array.mce.data[2,0]"])
+    assert np.array_equal(subset["array"]["mce"]["data"], exp0[:, [0, 2]])
+    af_both = ArcFile.load([p0, p1], filters=filters)
+    assert np.array_equal(af_both["array"]["mce"]["data"], exp_both)
+
+    # New ArcFileLoader: batch load, single-file streaming, and parallel streaming.
+    with ArcFileLoader(filters=filters) as loader:
+        assert np.array_equal(loader.load(p0)["array"]["mce"]["data"], exp0)
+        assert np.array_equal(loader.load([p0, p1])["array"]["mce"]["data"], exp_both)
+
+        loader.open(p0)
+        chunks = []
+        while True:
+            batch = loader.poll(2)
+            if batch.nframes > 0:
+                chunks.append(batch.data["array"]["mce"]["data"])
+            if batch.status == ReadStatus.Finished:
+                break
+            assert batch.status == ReadStatus.More
+        assert np.array_equal(np.concatenate(chunks, axis=0), exp0)
+
+        loader.open([p0, p1])
+        by_src: dict[int, list[np.ndarray]] = {0: [], 1: []}
+        done = set()
+        while True:
+            batch = loader.poll(2)
+            if batch.status == ReadStatus.Pending:
+                time.sleep(0.002)
+                continue
+            if batch.status == ReadStatus.Finished:
+                break
+            if batch.nframes > 0:
+                by_src[batch.source_index].append(batch.data["array"]["mce"]["data"])
+            if batch.status == ReadStatus.FileFinished:
+                done.add(batch.source_index)
+        assert done == {0, 1}
+        assert np.array_equal(np.concatenate(by_src[0], axis=0), exp0)
+        assert np.array_equal(np.concatenate(by_src[1], axis=0), exp1)

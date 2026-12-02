@@ -69,8 +69,9 @@ def test_load_with_filter(load):
         value = value[key.split("[", 1)[0]]
         assert value is not None
     assert value.shape == (60,)
+    ch1 = value
 
-    # repeat channels in filter should be deduped
+    # repeat channels in filter should be deduped and preserve column layout
     af = load(None, None, [filt_chsel_repeat])
     assert len(af) == 1
     value = af
@@ -78,6 +79,9 @@ def test_load_with_filter(load):
         value = value[key.split("[", 1)[0]]
         assert value is not None
     assert value.shape == (60, 2)
+    ch2 = load(None, None, ["mce0.data.fb[2]"])["mce0"]["data"]["fb"]
+    assert (value[:, 0] == ch1).all()
+    assert (value[:, 1] == ch2).all()
 
 
 def test_load_with_filter_exclusion(load):
