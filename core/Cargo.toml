@@ -10,17 +10,17 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-bitflags = { version = "2.11.0", features = ["std"] }
-byteorder = "1.5.0"
+bitflags = { version = "2.13.2", features = ["std"] }
+byteorder = "1.5.1"
 bzip2 = "0.6.1"
-env_logger = "0.11.9"
-flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
-rayon = "1.11.0"
-thiserror = "2.0.18"
+env_logger = "0.11.12"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+rayon = "1.12.0"
+thiserror = "2.0.21"
 log.workspace = true
 jiff.workspace = true
-bytemuck = { version = "1.25.0", features = ["extern_crate_alloc"] }
-indexmap = { version = "2.13.0", features = ["rayon"] }
+bytemuck = { version = "1.25.2", features = ["extern_crate_alloc"] }
+indexmap = { version = "2.14.2", features = ["rayon"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

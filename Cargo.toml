@@ -12,8 +12,8 @@ repository = "https://github.com/bdelwood/arcfile-rs"
 description = "BK GCP arcfile binary data format reader with MATLAB and Python bindings"
 
 [workspace.dependencies]
-log = "0.4.29"
-jiff = "0.2.22"
+log = "0.4.35"
+jiff = "1.0.3"
 
 
 # Necessary for matlab bindings to work.
